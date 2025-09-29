@@ -1,1 +1,272 @@
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.keys import Keys
+from datetime import datetime, timedelta
+import time
+import os
+import gspread
+from oauth2client.service_account import ServiceAccountCredentials
+import csv
+import glob # Importar para facilitar a busca por arquivos de print
 
+# --- Passo 1: Definir os caminhos e as datas (AJUSTADO COM OS NOVOS CAMINHOS) ---
+# Novos caminhos fornecidos:
+user_data_dir = r'C:\Users\SPXBR18454\Desktop\Caminhos\selenium-profile-teste0507'
+chromedriver_path = r'C:\Users\SPXBR18454\Desktop\AutomacaoTeste\chromedriver.exe'
+download_dir = r'C:\Users\SPXBR18454\Desktop\AutomacaoTeste\Downloads'
+# Adicionando o caminho de prints para garantir a limpeza no final
+prints_dir = r'C:\Users\SPXBR18454\Desktop\AutomacaoTeste\Prints' 
+
+# Caminho das credenciais mantido:
+credentials_path = r'C:\Users\SPXBR18454\Desktop\SCRIPTS_ATIVOS\credentials.json'
+
+# Verifica se o diretório de download existe e o cria se não
+if not os.path.exists(download_dir):
+    print(f"Diretório de download '{download_dir}' não encontrado. Criando...")
+    os.makedirs(download_dir)
+else:
+    print(f"Diretório de download '{download_dir}' já existe.")
+
+# Verifica se o diretório de prints existe e o cria se não (para fins de padronização)
+if not os.path.exists(prints_dir):
+    print(f"Diretório de prints '{prints_dir}' não encontrado. Criando...")
+    os.makedirs(prints_dir)
+else:
+    print(f"Diretório de prints '{prints_dir}' já existe.")
+
+
+# Calcular as datas e horas com base na nova regra
+agora = datetime.now()
+hora_limite = agora.replace(hour=5, minute=25, second=0, microsecond=0)
+
+if agora < hora_limite:
+    data_inicio_datetime = agora - timedelta(days=1)
+    print(f"Horário atual ({agora.strftime('%H:%M')}) é anterior a 05:25. Usando a data de ontem para início.")
+else:
+    data_inicio_datetime = agora
+    print(f"Horário atual ({agora.strftime('%H:%M')}) é posterior a 05:25. Usando a data de hoje para início.")
+
+data_final_datetime = data_inicio_datetime + timedelta(days=1)
+
+data_inicio_preenchimento = data_inicio_datetime.strftime("%Y-%m-%d")
+data_final_preenchimento = data_final_datetime.strftime("%Y-%m-%d")
+
+print(f"Data de início a ser preenchida: {data_inicio_preenchimento}")
+print(f"Data final a ser preenchida: {data_final_preenchimento}")
+
+hora_preenchimento = "05:25:00"
+
+# --- Passo 2: Configurar as opções do Chrome ---
+options = Options()
+# AVISO: O 'user-data-dir' temporário pode ser problemático. É mais comum usar um caminho fixo ou
+# garantir que o diretório temporário exista e persista se o objetivo é manter o login.
+# Mantendo o caminho que você forneceu:
+options.add_argument(f"user-data-dir={user_data_dir}") 
+prefs = {
+    "download.default_directory": download_dir,
+    "download.prompt_for_download": False,
+    "plugins.always_open_pdf_externally": True
+}
+options.add_experimental_option("prefs", prefs)
+
+# --- Passo 3: Configurar o serviço do ChromeDriver ---
+service = Service(executable_path=chromedriver_path)
+
+# --- Passo 4: Iniciar o driver com as configurações ---
+print("Iniciando o Chrome com o perfil e as configurações de download...")
+driver = webdriver.Chrome(service=service, options=options)
+driver.maximize_window()
+
+# --- Passo 5: Navegar para a URL ---
+url = "https://spx.shopee.com.br/#/exceptionOrder/operationLog"
+print(f"Navegando para a página: {url}")
+driver.get(url)
+
+# --- Passo 6: Esperar a página carregar ---
+print("Aguardando 10 segundos para a página carregar...")
+time.sleep(10)
+
+# --- Passo 7: Abrir o calendário e preencher datas e horas ---
+try:
+    print("Clicando no separador de data para abrir o calendário...")
+    # Usando WebDriverWait para maior robustez
+    wait_short = WebDriverWait(driver, 10)
+    separador_data = wait_short.until(
+        EC.element_to_be_clickable((By.CLASS_NAME, "ssc-date-picker-range-separator"))
+    )
+    separador_data.click()
+    time.sleep(2)
+    
+    # Preenche todos os campos de data de início
+    print(f"Preenchendo campos de data de início com: {data_inicio_preenchimento}")
+    campos_data_inicio = driver.find_elements(By.XPATH, "//input[@placeholder='Escolha a data de início']")
+    for campo in campos_data_inicio:
+        campo.click()
+        campo.send_keys(Keys.CONTROL, 'a')
+        campo.send_keys(Keys.BACKSPACE)
+        campo.send_keys(data_inicio_preenchimento)
+    
+    # Preenche todos os campos de data final
+    print(f"Preenchendo campos de data final com: {data_final_preenchimento}")
+    campos_data_final = driver.find_elements(By.XPATH, "//input[@placeholder='Escolha a data final']")
+    for campo in campos_data_final:
+        campo.click()
+        campo.send_keys(Keys.CONTROL, 'a')
+        campo.send_keys(Keys.BACKSPACE)
+        campo.send_keys(data_final_preenchimento)
+    
+    print("Aguardando 2 segundos para o calendário estabilizar antes de preencher as horas...")
+    time.sleep(2)
+
+    # Preenchendo campos de hora de início e fim
+    print(f"Preenchendo campos de hora com: {hora_preenchimento}")
+    campos_hora_inicio = driver.find_elements(By.XPATH, "//input[@placeholder='Escolha a hora de início']")
+    for campo in campos_hora_inicio:
+        campo.click()
+        campo.send_keys(Keys.CONTROL, 'a')
+        campo.send_keys(Keys.BACKSPACE)
+        campo.send_keys(hora_preenchimento)
+
+    campos_hora_final = driver.find_elements(By.XPATH, "//input[@placeholder='Escolha o horário final']")
+    for campo in campos_hora_final:
+        campo.click()
+        campo.send_keys(Keys.CONTROL, 'a')
+        campo.send_keys(Keys.BACKSPACE)
+        campo.send_keys(hora_preenchimento)
+    
+    time.sleep(2)
+    
+    # --- Passo 8: Aguardar e clicar no botão Confirmar ---
+    print("Aguardando o botão 'Confirmar' ficar clicável e clicando...")
+    wait_long = WebDriverWait(driver, 20)
+    confirmar_button_xpath = "//div[@class='ssc-picker-panel-footer']//button[contains(text(), 'Confirmar')]"
+    
+    confirmar_button = wait_long.until(
+        EC.element_to_be_clickable((By.XPATH, confirmar_button_xpath))
+    )
+    confirmar_button.click()
+    time.sleep(2)
+    
+    # --- Passo 9: Clicar no botão Pesquisar ---
+    print("Procurando e clicando no botão 'Pesquisar'...")
+    pesquisar_button = wait_short.until(
+        EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Pesquisar')]"))
+    )
+    pesquisar_button.click()
+    print("Pesquisa iniciada. Aguardando resultados...")
+    # Pode ser necessário um tempo maior dependendo da complexidade da busca
+    time.sleep(5) 
+    
+    # --- Passo 10: Encontrar e clicar no botão "Exportar" ---
+    print("Procurando e clicando no botão 'Exportar'...")
+    export_button = wait_short.until(
+        EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Exportar')]"))
+    )
+    export_button.click()
+    print("Botão 'Exportar' clicado com sucesso!")
+
+    # --- Passo 11: Esperar o site processar o download ---
+    # O tempo de 25 segundos é mantido, mas ajustei a mensagem
+    print("Aguardando 25 segundos para o site processar a solicitação de exportação...")
+    time.sleep(25)
+
+    # --- Passo 12: Aguardar e clicar no botão "Baixar" ---
+    print("Procurando o botão 'Baixar'...")
+    wait_download = WebDriverWait(driver, 15) # Aumentei um pouco a espera
+    download_button_xpath = "//button[contains(., 'Baixar')]"
+    
+    download_button = wait_download.until(
+        EC.element_to_be_clickable((By.XPATH, download_button_xpath))
+    )
+    download_button.click()
+    print("Botão 'Baixar' clicado. O download será salvo automaticamente.")
+
+except Exception as e:
+    print(f"Erro ao encontrar ou clicar nos elementos da página. Erro: {e}")
+    # Se ocorrer um erro antes do download, o arquivo será 'None' e não será deletado
+    latest_file = None 
+
+# --- Passo 13: Finalizar o navegador ---
+print("Aguardando 5 segundos para a ação de download ser concluída...")
+time.sleep(5) 
+driver.quit()
+print("Navegador fechado. Iniciando a importação para o Google Sheets...")
+
+# --- Passo 14: Importar o arquivo para o Google Sheets ---
+latest_file = None # Reinicializa para o bloco try/except abaixo
+try:
+    scope = ['https://spreadsheets.google.com/feeds', 'https://www.googleapis.com/auth/drive']
+    creds = ServiceAccountCredentials.from_json_keyfile_name(credentials_path, scope)
+    client = gspread.authorize(creds)
+    
+    spreadsheet_id = '1-dsNqFqOzvep-JyiUzDlWMmpxKM-qWGjkxmBQWih1gU'
+    sheet = client.open_by_key(spreadsheet_id)
+    worksheet = sheet.worksheet('IMPORT')
+    
+    # Lista todos os arquivos no diretório, ignorando incompletos
+    list_of_files = [f for f in os.listdir(download_dir) if not f.endswith('.crdownload')] 
+    full_path_files = [os.path.join(download_dir, fname) for fname in list_of_files]
+    
+    if not full_path_files:
+        print("Nenhum arquivo de download encontrado para importar.")
+    else:
+        # Encontra o arquivo mais recente
+        latest_file = max(full_path_files, key=os.path.getctime)
+        print(f"Arquivo mais recente encontrado: {latest_file}. Lendo conteúdo...")
+
+        # Adicionei uma verificação de codificação, pois CSV pode variar (a 'utf-8' é um bom padrão)
+        with open(latest_file, 'r', encoding='utf-8') as f:
+            # Assumindo que o CSV usa vírgula como delimitador (padrão)
+            reader = csv.reader(f) 
+            data = list(reader)
+            
+        if not data:
+            print("Arquivo CSV está vazio. Nenhuma importação a ser feita.")
+        else:
+            worksheet.clear()
+            print("Conteúdo da aba 'IMPORT' limpo com sucesso.")
+            
+            # Atualiza a planilha a partir da célula A1 com todos os dados
+            worksheet.update(range_name='A1', values=data)
+            print("Dados importados para o Google Sheets com sucesso!")
+        
+except Exception as e:
+    print(f"Erro durante a importação para o Google Sheets: {e}")
+
+finally:
+    # --- Passo 15: Limpeza de Arquivos (Download e Prints) ---
+    print("\nIniciando limpeza de arquivos...")
+    
+    # Exclui o arquivo de download após a importação
+    if latest_file and os.path.exists(latest_file):
+        try:
+            os.remove(latest_file)
+            print(f"Arquivo de download '{os.path.basename(latest_file)}' excluído com sucesso.")
+        except OSError as e:
+            print(f"Erro ao excluir o arquivo de download {latest_file}: {e}")
+
+    # Exclui arquivos de print na pasta de prints
+    # Procura por todos os arquivos na pasta de prints (se estiver usando .png, .jpg, etc.)
+    # Se você for usar um padrão de nome específico, ajuste o glob. Por enquanto, vou pegar tudo
+    print_files = glob.glob(os.path.join(prints_dir, '*'))
+    deleted_print_count = 0
+    
+    for p_file in print_files:
+        try:
+            # Garante que não está tentando deletar o próprio diretório se for o caso
+            if os.path.isfile(p_file): 
+                os.remove(p_file)
+                deleted_print_count += 1
+        except OSError as e:
+            print(f"Erro ao excluir o arquivo de print {p_file}: {e}")
+            
+    if deleted_print_count > 0:
+        print(f"{deleted_print_count} arquivo(s) de print excluído(s) de '{prints_dir}'.")
+    else:
+        print(f"Nenhum arquivo de print encontrado ou excluído de '{prints_dir}'.")
+
+print("\nScript finalizado.")
